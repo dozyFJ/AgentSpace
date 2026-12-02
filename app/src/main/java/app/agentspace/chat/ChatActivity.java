@@ -56,6 +56,11 @@ public final class ChatActivity extends Activity {
     private ChatArchive.Chat activeChat;
     private Screen currentScreen = Screen.HOME;
     private LinearLayout homeContent;
+    private LinearLayout homeChats;
+    private LinearLayout homeTabs;
+    private Button dashboardTab;
+    private Button homeChatsTab;
+    private boolean homeShowsChats;
     private LinearLayout composer;
     private LinearLayout composerSlot;
     private ScrollView section;
@@ -115,6 +120,16 @@ public final class ChatActivity extends Activity {
         screen.addView(header);
         refreshModelLabel();
 
+        homeTabs = new LinearLayout(this);
+        homeTabs.setPadding(0, dp(8), 0, dp(6));
+        dashboardTab = button("Дашборд", "Дашборд", () -> selectHomeTab(false));
+        homeChatsTab = button("Чаты", "Чаты на главной", () -> selectHomeTab(true));
+        homeTabs.addView(dashboardTab, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams chatsTabParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+        chatsTabParams.setMarginStart(dp(6));
+        homeTabs.addView(homeChatsTab, chatsTabParams);
+        screen.addView(homeTabs);
+
         home = new ScrollView(this);
         home.setFillViewport(true);
         homeContent = column();
@@ -135,7 +150,12 @@ public final class ChatActivity extends Activity {
         resumeChat.setTextSize(15);
         resumeChat.setTextColor(ACCENT);
         homeContent.addView(resumeChat, new LinearLayout.LayoutParams(-2, dp(48)));
-        home.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout homePages = column();
+        homePages.addView(homeContent, new LinearLayout.LayoutParams(-1, -1));
+        homeChats = column();
+        homeChats.setPadding(0, dp(6), 0, dp(8));
+        homePages.addView(homeChats, new LinearLayout.LayoutParams(-1, -2));
+        home.addView(homePages, new ScrollView.LayoutParams(-1, -2));
         screen.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
 
         scroll = new ScrollView(this);
@@ -249,6 +269,8 @@ public final class ChatActivity extends Activity {
             input.clearFocus();
         }
         home.setVisibility(showHome ? View.VISIBLE : View.GONE);
+        homeTabs.setVisibility(showHome ? View.VISIBLE : View.GONE);
+        if (showHome) selectHomeTab(homeShowsChats);
         scroll.setVisibility(showChat ? View.VISIBLE : View.GONE);
         section.setVisibility(!showHome && !showChat ? View.VISIBLE : View.GONE);
         back.setVisibility(showChat ? View.VISIBLE : View.GONE);
@@ -277,25 +299,50 @@ public final class ChatActivity extends Activity {
         setBusy(worker != null);
     }
 
+    private void selectHomeTab(boolean chats) {
+        homeShowsChats = chats;
+        if (chats && input.hasFocus()) {
+            InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(input.getWindowToken(), 0);
+            input.clearFocus();
+        }
+        homeContent.setVisibility(chats ? View.GONE : View.VISIBLE);
+        homeChats.setVisibility(chats ? View.VISIBLE : View.GONE);
+        styleHomeTab(dashboardTab, !chats);
+        styleHomeTab(homeChatsTab, chats);
+        if (chats) renderChatList(homeChats);
+        home.scrollTo(0, 0);
+    }
+
+    private void styleHomeTab(Button tab, boolean selected) {
+        tab.setSelected(selected);
+        tab.setTextSize(15);
+        tab.setTextColor(selected ? BACKGROUND : MUTED);
+        tab.setBackground(surface(selected ? ACCENT : SURFACE, 22));
+    }
+
+    private void renderChatList(LinearLayout list) {
+        list.removeAllViews();
+        sectionAction(list, "Новый чат", this::startNewChat);
+        if (archive.chats().isEmpty()) list.addView(label("Здесь появятся твои чаты", 15, MUTED));
+        for (ChatArchive.Chat chat : archive.chats()) sectionAction(list, chat.title, () -> openChat(chat));
+    }
+
     private void renderSection(Screen destination) {
         sectionContent.removeAllViews();
         switch (destination) {
-            case CHATS -> {
-                sectionAction("Новый чат", this::startNewChat);
-                if (archive.chats().isEmpty()) sectionContent.addView(label("Здесь появятся твои чаты", 15, MUTED));
-                for (ChatArchive.Chat chat : archive.chats()) sectionAction(chat.title, () -> openChat(chat));
-            }
-            case SETTINGS -> sectionAction("Модели", this::showAssistantSettings);
+            case CHATS -> renderChatList(sectionContent);
+            case SETTINGS -> sectionAction(sectionContent, "Модели", this::showAssistantSettings);
             case PROFILE -> {
                 String name = storage.getString("profile_name", "");
-                sectionAction(name.isEmpty() ? "Указать имя" : name, this::editProfile);
+                sectionAction(sectionContent, name.isEmpty() ? "Указать имя" : name, this::editProfile);
             }
             default -> { }
         }
         section.scrollTo(0, 0);
     }
 
-    private void sectionAction(String title, Runnable action) {
+    private void sectionAction(LinearLayout list, String title, Runnable action) {
         Button row = button(title, title, action);
         row.setTextSize(16);
         row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -304,7 +351,7 @@ public final class ChatActivity extends Activity {
         row.setBackground(surface(SURFACE, 16));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = dp(8);
-        sectionContent.addView(row, params);
+        list.addView(row, params);
     }
 
     private void editProfile() {
@@ -476,7 +523,10 @@ public final class ChatActivity extends Activity {
         ChatArchive.Line line = new ChatArchive.Line(value, outgoing, "");
         archive.append(activeChat, line);
         if (currentScreen == Screen.CHATS) renderSection(Screen.CHATS);
-        if (currentScreen == Screen.HOME) resumeChat.setVisibility(View.VISIBLE);
+        if (currentScreen == Screen.HOME) {
+            resumeChat.setVisibility(View.VISIBLE);
+            if (homeShowsChats) renderChatList(homeChats);
+        }
         renderLine(line);
     }
 
@@ -515,7 +565,8 @@ public final class ChatActivity extends Activity {
     private void refreshModelLabel() {
         int mode = assistantMode();
         String model = storage.getString("assistant_model_" + mode, "");
-        modelLabel.setText(mode == 0 || model.isEmpty() ? ASSISTANT_MODES[mode] : model);
+        String caption = AssistantGateway.FREE_ROUTER.equals(model) ? "OpenRouter · автовыбор" : model;
+        modelLabel.setText(mode == 0 || model.isEmpty() ? ASSISTANT_MODES[mode] : caption);
     }
 
     private TextView label(String value, int size, int color) {
@@ -624,7 +675,8 @@ public final class ChatActivity extends Activity {
         EditText model = new EditText(this);
         model.setSingleLine(true);
         model.setHint(provider != null ? "Модель " + provider.label : "Идентификатор модели на сервере");
-        model.setText(storage.getString("assistant_model_" + mode, ""));
+        model.setText(storage.getString("assistant_model_" + mode,
+                openRouter ? AssistantGateway.FREE_ROUTER : ""));
         form.addView(model);
         Button freeModels = new Button(this);
         freeModels.setText("Выбрать бесплатную модель");
@@ -657,9 +709,10 @@ public final class ChatActivity extends Activity {
                         Toast.makeText(this, "Каталог моделей недоступен", Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    String[] labels = choices.stream().map(choice -> AssistantGateway.FREE_ROUTER.equals(choice)
+                            ? "Автовыбор бесплатной модели" : choice).toArray(String[]::new);
                     new AlertDialog.Builder(this).setTitle("Бесплатные модели OpenRouter")
-                            .setItems(choices.toArray(new String[0]), (picker, index) ->
-                                    model.setText(choices.get(index)))
+                            .setItems(labels, (picker, index) -> model.setText(choices.get(index)))
                             .setNegativeButton("Отмена", null).show();
                 });
             }, "AgentSpace model catalog").start();

@@ -33,6 +33,7 @@ final class AssistantGateway {
             return base + "/chat/completions";
         }
     }
+    static final String FREE_ROUTER = "openrouter/free";
     private static final int MAX_RESPONSE = 128 * 1024;
     private static final int MAX_TURNS = 12;
 
@@ -101,10 +102,64 @@ final class AssistantGateway {
             if (id.endsWith(":free")) models.add(id);
         }
         Collections.sort(models);
+        models.add(0, FREE_ROUTER);
         return models;
     }
 
     static String reply(String url, String model, String apiKey, List<Message> messages) throws IOException, JSONException {
+        try {
+            return requestReply(url, model, apiKey, messages);
+        } catch (RateLimit error) {
+            if (!error.canSwitchModel || !Provider.OPENROUTER.endpoint().equals(url)
+                    || FREE_ROUTER.equals(model) || Thread.currentThread().isInterrupted()) throw error;
+            return requestReply(url, FREE_ROUTER, apiKey, messages);
+        }
+    }
+
+    private static final class RateLimit extends IOException {
+        final boolean canSwitchModel;
+
+        RateLimit(String message, boolean canSwitchModel) {
+            super(message);
+            this.canSwitchModel = canSwitchModel;
+        }
+    }
+
+    private static RateLimit rateLimit(Provider provider, HttpsURLConnection connection) {
+        String retryAfter = connection.getHeaderField("Retry-After");
+        String prefix = provider.label + " ограничил частоту запросов.";
+        if (retryAfter != null && !retryAfter.trim().isEmpty()) {
+            String seconds = retryAfter.trim();
+            String message = seconds.matches("[0-9]{1,6}")
+                    ? prefix + " Повтори через " + seconds + " сек."
+                    : prefix + " Подожди и повтори запрос.";
+            return new RateLimit(message, false);
+        }
+        try (InputStream error = connection.getErrorStream()) {
+            if (error != null) {
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
+                byte[] chunk = new byte[1024];
+                int count;
+                while (body.size() < 8192 && (count = error.read(chunk)) != -1) body.write(chunk, 0, count);
+                JSONObject result = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
+                JSONObject detail = result.optJSONObject("error");
+                if (detail != null) {
+                    String message = detail.optString("message").toLowerCase(java.util.Locale.ROOT);
+                    if (message.contains("per-day") || message.contains("per day") || message.contains("daily")
+                            || message.contains("per-minute") || message.contains("per minute")
+                            || message.contains("account")) {
+                        return new RateLimit(prefix + " Достигнут лимит аккаунта.", false);
+                    }
+                }
+            }
+        } catch (IOException | JSONException ignored) {
+            // HTTP status and Retry-After still determine whether the fallback is appropriate.
+        }
+        return new RateLimit(prefix + " Попробуй чуть позже.", true);
+    }
+
+    private static String requestReply(String url, String model, String apiKey, List<Message> messages)
+            throws IOException, JSONException {
         Provider provider = null;
         if (!apiKey.isEmpty()) {
             for (Provider candidate : Provider.values()) {
@@ -129,7 +184,7 @@ final class AssistantGateway {
             }
             int status = connection.getResponseCode();
             if (status == 401 && provider != null) throw new IOException(provider.label + " отклонил API-ключ.");
-            if (status == 429 && provider != null) throw new IOException(provider.label + " ограничил частоту запросов.");
+            if (status == 429 && provider != null) throw rateLimit(provider, connection);
             if (status != 200) throw new IOException("Сервер вернул код " + status);
             try (InputStream input = connection.getInputStream()) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
