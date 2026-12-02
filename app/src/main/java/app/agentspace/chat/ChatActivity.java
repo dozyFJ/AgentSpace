@@ -15,6 +15,7 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -44,6 +45,11 @@ public final class ChatActivity extends Activity {
     private SharedPreferences storage;
     private LinearLayout messages;
     private ScrollView scroll;
+    private LinearLayout home;
+    private Button back;
+    private Button newChatButton;
+    private Button resumeChat;
+    private boolean chatVisible;
     private TextView modelLabel;
     private EditText input;
     private Button send;
@@ -75,6 +81,8 @@ public final class ChatActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        back = button("‹", "На главную", () -> showScreen(false));
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout identity = column();
         TextView title = label(getString(R.string.app_name), 22, TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -84,10 +92,24 @@ public final class ChatActivity extends Activity {
         modelLabel.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(modelLabel);
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        Button newChat = button("+", "Новый чат", this::newChat);
-        header.addView(newChat, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        newChatButton = button("+", "Новый чат", this::newChat);
+        header.addView(newChatButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         screen.addView(header);
         refreshModelLabel();
+
+        home = column();
+        TextView welcome = label("Чем помочь сегодня?", 24, TEXT);
+        welcome.setGravity(Gravity.CENTER);
+        welcome.setPadding(0, dp(40), 0, dp(24));
+        home.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
+
+        resumeChat = button("Продолжить чат", "Продолжить чат", () -> showScreen(true));
+        resumeChat.setTextSize(15);
+        resumeChat.setTextColor(ACCENT);
+        LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(-2, dp(48));
+        resumeParams.gravity = Gravity.CENTER_HORIZONTAL;
+        home.addView(resumeChat, resumeParams);
+        screen.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -148,11 +170,22 @@ public final class ChatActivity extends Activity {
         messages.removeAllViews();
         input.setText("");
         setBusy(false);
-        TextView welcome = label("Чем помочь сегодня?", 24, TEXT);
-        welcome.setGravity(Gravity.CENTER);
-        welcome.setPadding(0, dp(40), 0, dp(24));
-        messages.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
-        messages.setTag(welcome);
+        showScreen(false);
+    }
+
+    private void showScreen(boolean showChat) {
+        chatVisible = showChat;
+        home.setVisibility(showChat ? View.GONE : View.VISIBLE);
+        scroll.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        back.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        newChatButton.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        resumeChat.setVisibility(messages.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        setBusy(worker != null);
+    }
+
+    @Override public void onBackPressed() {
+        if (chatVisible) showScreen(false);
+        else super.onBackPressed();
     }
 
     private void submit() {
@@ -172,11 +205,13 @@ public final class ChatActivity extends Activity {
             return;
         }
 
-        input.setText("");
-        if (messages.getTag() instanceof TextView welcome) {
-            messages.removeView(welcome);
-            messages.setTag(null);
+        if (!chatVisible) {
+            messages.removeAllViews();
+            conversation.clear();
+            conversationRoute = "";
+            showScreen(true);
         }
+        input.setText("");
         addMessage(prompt, true);
         if (news) {
             boolean global = NewsFeed.assistantRegion(prompt, storage.getBoolean("global_recommendations", false));
@@ -301,7 +336,7 @@ public final class ChatActivity extends Activity {
     private void setBusy(boolean busy) {
         send.setEnabled(!busy);
         send.setAlpha(busy ? 0.45f : 1f);
-        status.setVisibility(busy ? android.view.View.VISIBLE : android.view.View.GONE);
+        status.setVisibility(busy && chatVisible ? View.VISIBLE : View.GONE);
     }
 
     private void refreshModelLabel() {
