@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -45,7 +46,8 @@ public final class ChatActivity extends Activity {
     private SharedPreferences storage;
     private LinearLayout messages;
     private ScrollView scroll;
-    private LinearLayout home;
+    private ScrollView home;
+    private TextView screenTitle;
     private Button back;
     private Button newChatButton;
     private Button resumeChat;
@@ -84,31 +86,47 @@ public final class ChatActivity extends Activity {
         back = button("‹", "На главную", () -> showScreen(false));
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout identity = column();
-        TextView title = label(getString(R.string.app_name), 22, TEXT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        identity.addView(title);
+        screenTitle = label("", 22, TEXT);
+        screenTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        identity.addView(screenTitle);
         modelLabel = label("", 13, MUTED);
         modelLabel.setSingleLine(true);
         modelLabel.setEllipsize(TextUtils.TruncateAt.END);
         identity.addView(modelLabel);
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        newChatButton = button("+", "Новый чат", this::newChat);
+        newChatButton = button("+", "Новый чат", this::startNewChat);
         header.addView(newChatButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         screen.addView(header);
         refreshModelLabel();
 
-        home = column();
-        TextView welcome = label("Чем помочь сегодня?", 24, TEXT);
+        home = new ScrollView(this);
+        home.setFillViewport(true);
+        LinearLayout homeContent = column();
+        homeContent.setGravity(Gravity.CENTER);
+        homeContent.setPadding(dp(16), dp(20), dp(16), dp(20));
+
+        TextView wordmark = label(getString(R.string.app_name), 44, ACCENT);
+        wordmark.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        wordmark.setGravity(Gravity.CENTER);
+        homeContent.addView(wordmark, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView welcome = label("Чем помочь сегодня?", 22, TEXT);
         welcome.setGravity(Gravity.CENTER);
-        welcome.setPadding(0, dp(40), 0, dp(24));
-        home.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
+        welcome.setPadding(0, dp(8), 0, dp(24));
+        homeContent.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
+
+        Button start = button("Новый чат", "Новый чат", this::startNewChat);
+        start.setTextSize(16);
+        start.setTextColor(BACKGROUND);
+        start.setPadding(dp(24), 0, dp(24), 0);
+        start.setBackground(surface(ACCENT, 24));
+        homeContent.addView(start, new LinearLayout.LayoutParams(-2, dp(48)));
 
         resumeChat = button("Продолжить чат", "Продолжить чат", () -> showScreen(true));
         resumeChat.setTextSize(15);
         resumeChat.setTextColor(ACCENT);
-        LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(-2, dp(48));
-        resumeParams.gravity = Gravity.CENTER_HORIZONTAL;
-        home.addView(resumeChat, resumeParams);
+        homeContent.addView(resumeChat, new LinearLayout.LayoutParams(-2, dp(48)));
+        home.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
         screen.addView(home, new LinearLayout.LayoutParams(-1, 0, 1));
 
         scroll = new ScrollView(this);
@@ -157,11 +175,11 @@ public final class ChatActivity extends Activity {
         screen.addView(composer);
         setContentView(screen);
         screen.requestFocus();
-        newChat();
+        showScreen(false);
         if (state != null) input.setText(state.getString("draft", ""));
     }
 
-    private void newChat() {
+    private void clearConversation() {
         Thread previous = worker;
         worker = null;
         if (previous != null) previous.interrupt();
@@ -170,11 +188,24 @@ public final class ChatActivity extends Activity {
         messages.removeAllViews();
         input.setText("");
         setBusy(false);
-        showScreen(false);
+    }
+
+    private void startNewChat() {
+        clearConversation();
+        showScreen(true);
+        input.requestFocus();
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
     }
 
     private void showScreen(boolean showChat) {
         chatVisible = showChat;
+        screenTitle.setText(showChat ? "Чат" : "Главная");
+        if (!showChat && input.hasFocus()) {
+            InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(input.getWindowToken(), 0);
+            input.clearFocus();
+        }
         home.setVisibility(showChat ? View.GONE : View.VISIBLE);
         scroll.setVisibility(showChat ? View.VISIBLE : View.GONE);
         back.setVisibility(showChat ? View.VISIBLE : View.GONE);
