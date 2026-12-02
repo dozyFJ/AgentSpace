@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -218,13 +219,16 @@ public final class ChatActivity extends Activity {
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(4), dp(4), dp(4), dp(4));
         dock.setBackground(surface(SURFACE, 24));
-        String[] icons = {"⌂", "▤", "⚙", "◉"};
-        for (int i = 0; i < 4; i++) {
+        int[] icons = {R.drawable.ic_dock_home, R.drawable.ic_dock_chats,
+                R.drawable.ic_dock_settings, R.drawable.ic_dock_profile};
+        for (int i = 0; i < icons.length; i++) {
             Screen destination = Screen.values()[i];
-            Button item = button(icons[i] + "\n" + destination.title, destination.title,
-                    () -> showScreen(destination));
+            Button item = button(destination.title, destination.title, () -> showScreen(destination));
             item.setTextSize(12);
-            item.setPadding(dp(2), 0, dp(2), 0);
+            item.setGravity(Gravity.CENTER);
+            item.setCompoundDrawablesRelativeWithIntrinsicBounds(0, icons[i], 0, 0);
+            item.setCompoundDrawablePadding(dp(3));
+            item.setPadding(dp(2), dp(8), dp(2), dp(4));
             dock.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1));
             dockButtons.add(item);
         }
@@ -264,7 +268,9 @@ public final class ChatActivity extends Activity {
             Button item = dockButtons.get(i);
             boolean selected = i == activeDock.ordinal();
             item.setSelected(selected);
-            item.setTextColor(selected ? BACKGROUND : MUTED);
+            int color = selected ? BACKGROUND : MUTED;
+            item.setTextColor(color);
+            item.setCompoundDrawableTintList(ColorStateList.valueOf(color));
             item.setBackground(selected ? surface(ACCENT, 20) : null);
         }
         if (!showHome && !showChat) renderSection(destination);
