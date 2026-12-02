@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application' version '8.8.2'
+}
+
+android {
+    namespace 'app.agentspace.browser'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.agentspace.browser'
+        resValue "string", "google_web_client_id", providers.gradleProperty("agentSpaceGoogleWebClientId").getOrElse("")
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.jsoup:jsoup:1.18.3'
+    implementation 'androidx.webkit:webkit:1.13.0'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+}

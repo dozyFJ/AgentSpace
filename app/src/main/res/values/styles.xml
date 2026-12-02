@@ -1,0 +1,18 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#101318</item>
+        <item name="android:colorAccent">#8BCAFF</item>
+        <item name="android:statusBarColor">#101318</item>
+        <item name="android:navigationBarColor">#101318</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="ProfileDrawerAnimation">
+        <item name="android:windowEnterAnimation">@anim/profile_drawer_enter</item>
+        <item name="android:windowExitAnimation">@anim/profile_drawer_exit</item>
+    </style>
+    <style name="ArticleSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/article_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/article_sheet_exit</item>
+    </style>
+</resources>
