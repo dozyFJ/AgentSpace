@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="AgentSpace" android:icon="@drawable/ic_agentspace"
+    <application android:label="@string/app_name" android:icon="@drawable/ic_agentspace"
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:usesCleartextTraffic="false">
         <activity android:name=".ChatActivity" android:exported="true"

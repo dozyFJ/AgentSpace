@@ -76,7 +76,7 @@ public final class ChatActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout identity = column();
-        TextView title = label("AgentSpace", 22, TEXT);
+        TextView title = label(getString(R.string.app_name), 22, TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         identity.addView(title);
         modelLabel = label("", 13, MUTED);
