@@ -16,6 +16,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -43,7 +44,23 @@ public final class ChatActivity extends Activity {
     private static final int ACCENT = 0xff8bcaff;
     private static final int MAX_TURNS = 12;
 
+    private enum Screen {
+        HOME("Главная"), CHATS("Чаты"), SETTINGS("Настройки"), PROFILE("Профиль"), CHAT("Чат");
+        final String title;
+        Screen(String title) { this.title = title; }
+    }
+
     private SharedPreferences storage;
+    private ChatArchive archive;
+    private ChatArchive.Chat activeChat;
+    private Screen currentScreen = Screen.HOME;
+    private LinearLayout homeContent;
+    private LinearLayout composer;
+    private LinearLayout composerSlot;
+    private ScrollView section;
+    private LinearLayout sectionContent;
+    private Button modelsButton;
+    private final List<Button> dockButtons = new ArrayList<>();
     private LinearLayout messages;
     private ScrollView scroll;
     private ScrollView home;
@@ -51,18 +68,16 @@ public final class ChatActivity extends Activity {
     private Button back;
     private Button newChatButton;
     private Button resumeChat;
-    private boolean chatVisible;
     private TextView modelLabel;
     private EditText input;
     private Button send;
     private TextView status;
     private Thread worker;
-    private final ArrayList<AssistantGateway.Message> conversation = new ArrayList<>();
-    private String conversationRoute = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         storage = getSharedPreferences("browser", MODE_PRIVATE);
+        archive = new ChatArchive(storage);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         LinearLayout screen = column();
@@ -83,7 +98,7 @@ public final class ChatActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        back = button("‹", "На главную", () -> showScreen(false));
+        back = button("‹", "На главную", () -> showScreen(Screen.CHATS));
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout identity = column();
         screenTitle = label("", 22, TEXT);
@@ -101,7 +116,7 @@ public final class ChatActivity extends Activity {
 
         home = new ScrollView(this);
         home.setFillViewport(true);
-        LinearLayout homeContent = column();
+        homeContent = column();
         homeContent.setGravity(Gravity.CENTER);
         homeContent.setPadding(dp(16), dp(20), dp(16), dp(20));
 
@@ -115,14 +130,7 @@ public final class ChatActivity extends Activity {
         welcome.setPadding(0, dp(8), 0, dp(24));
         homeContent.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
 
-        Button start = button("Новый чат", "Новый чат", this::startNewChat);
-        start.setTextSize(16);
-        start.setTextColor(BACKGROUND);
-        start.setPadding(dp(24), 0, dp(24), 0);
-        start.setBackground(surface(ACCENT, 24));
-        homeContent.addView(start, new LinearLayout.LayoutParams(-2, dp(48)));
-
-        resumeChat = button("Продолжить чат", "Продолжить чат", () -> showScreen(true));
+        resumeChat = button("Продолжить чат", "Продолжить чат", () -> openLatestChat());
         resumeChat.setTextSize(15);
         resumeChat.setTextColor(ACCENT);
         homeContent.addView(resumeChat, new LinearLayout.LayoutParams(-2, dp(48)));
@@ -136,11 +144,17 @@ public final class ChatActivity extends Activity {
         scroll.addView(messages);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        section = new ScrollView(this);
+        sectionContent = column();
+        sectionContent.setPadding(0, dp(12), 0, dp(8));
+        section.addView(sectionContent, new ScrollView.LayoutParams(-1, -2));
+        screen.addView(section, new LinearLayout.LayoutParams(-1, 0, 1));
+
         status = label("", 13, MUTED);
         status.setVisibility(android.view.View.GONE);
         screen.addView(status);
 
-        LinearLayout composer = column();
+        composer = column();
         composer.setPadding(dp(10), dp(6), dp(10), dp(6));
         composer.setBackground(surface(SURFACE, 24));
         input = new EditText(this);
@@ -162,20 +176,22 @@ public final class ChatActivity extends Activity {
         composer.addView(input, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        Button models = button("Модели", "Настройки моделей", this::showAssistantSettings);
-        models.setTextSize(14);
-        models.setTextColor(ACCENT);
-        models.setPadding(dp(12), 0, dp(12), 0);
-        tools.addView(models, new LinearLayout.LayoutParams(-2, dp(48)));
+        modelsButton = button("Модели", "Настройки моделей", this::showAssistantSettings);
+        modelsButton.setTextSize(14);
+        modelsButton.setTextColor(ACCENT);
+        modelsButton.setPadding(dp(12), 0, dp(12), 0);
+        tools.addView(modelsButton, new LinearLayout.LayoutParams(-2, dp(48)));
         send = button("↑", "Отправить сообщение", this::submit);
         send.setTextColor(BACKGROUND);
         send.setBackground(surface(ACCENT, 24));
         tools.addView(send, new LinearLayout.LayoutParams(dp(48), dp(48)));
         composer.addView(tools);
-        screen.addView(composer);
+        composerSlot = column();
+        screen.addView(composerSlot);
+        addDock(screen);
         setContentView(screen);
         screen.requestFocus();
-        showScreen(false);
+        showScreen(Screen.HOME);
         if (state != null) input.setText(state.getString("draft", ""));
     }
 
@@ -183,8 +199,7 @@ public final class ChatActivity extends Activity {
         Thread previous = worker;
         worker = null;
         if (previous != null) previous.interrupt();
-        conversation.clear();
-        conversationRoute = "";
+        activeChat = null;
         messages.removeAllViews();
         input.setText("");
         setBusy(false);
@@ -192,30 +207,135 @@ public final class ChatActivity extends Activity {
 
     private void startNewChat() {
         clearConversation();
-        showScreen(true);
+        showScreen(Screen.CHAT);
         input.requestFocus();
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
     }
 
-    private void showScreen(boolean showChat) {
-        chatVisible = showChat;
-        screenTitle.setText(showChat ? "Чат" : "Главная");
+    private void addDock(LinearLayout screen) {
+        LinearLayout dock = new LinearLayout(this);
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(dp(4), dp(4), dp(4), dp(4));
+        dock.setBackground(surface(SURFACE, 24));
+        String[] icons = {"⌂", "▤", "⚙", "◉"};
+        for (int i = 0; i < 4; i++) {
+            Screen destination = Screen.values()[i];
+            Button item = button(icons[i] + "\n" + destination.title, destination.title,
+                    () -> showScreen(destination));
+            item.setTextSize(12);
+            item.setPadding(dp(2), 0, dp(2), 0);
+            dock.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1));
+            dockButtons.add(item);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(8);
+        screen.addView(dock, params);
+    }
+
+    private void showScreen(Screen destination) {
+        currentScreen = destination;
+        boolean showHome = destination == Screen.HOME;
+        boolean showChat = destination == Screen.CHAT;
+        screenTitle.setText(destination.title);
+        modelLabel.setVisibility(showChat ? View.VISIBLE : View.GONE);
         if (!showChat && input.hasFocus()) {
             InputMethodManager keyboard = getSystemService(InputMethodManager.class);
             if (keyboard != null) keyboard.hideSoftInputFromWindow(input.getWindowToken(), 0);
             input.clearFocus();
         }
-        home.setVisibility(showChat ? View.GONE : View.VISIBLE);
+        home.setVisibility(showHome ? View.VISIBLE : View.GONE);
         scroll.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        section.setVisibility(!showHome && !showChat ? View.VISIBLE : View.GONE);
         back.setVisibility(showChat ? View.VISIBLE : View.GONE);
         newChatButton.setVisibility(showChat ? View.VISIBLE : View.GONE);
-        resumeChat.setVisibility(messages.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        modelsButton.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        resumeChat.setVisibility(archive.chats().isEmpty() ? View.GONE : View.VISIBLE);
+        composerSlot.setVisibility(showChat ? View.VISIBLE : View.GONE);
+
+        LinearLayout host = showHome ? homeContent : composerSlot;
+        if (composer.getParent() != host && (showHome || showChat)) {
+            if (composer.getParent() instanceof ViewGroup parent) parent.removeView(composer);
+            if (showHome) host.addView(composer, 2, new LinearLayout.LayoutParams(-1, -2));
+            else host.addView(composer, new LinearLayout.LayoutParams(-1, -2));
+        }
+        Screen activeDock = showChat ? Screen.CHATS : destination;
+        for (int i = 0; i < dockButtons.size(); i++) {
+            Button item = dockButtons.get(i);
+            boolean selected = i == activeDock.ordinal();
+            item.setSelected(selected);
+            item.setTextColor(selected ? BACKGROUND : MUTED);
+            item.setBackground(selected ? surface(ACCENT, 20) : null);
+        }
+        if (!showHome && !showChat) renderSection(destination);
         setBusy(worker != null);
     }
 
+    private void renderSection(Screen destination) {
+        sectionContent.removeAllViews();
+        switch (destination) {
+            case CHATS -> {
+                sectionAction("Новый чат", this::startNewChat);
+                if (archive.chats().isEmpty()) sectionContent.addView(label("Здесь появятся твои чаты", 15, MUTED));
+                for (ChatArchive.Chat chat : archive.chats()) sectionAction(chat.title, () -> openChat(chat));
+            }
+            case SETTINGS -> sectionAction("Модели", this::showAssistantSettings);
+            case PROFILE -> {
+                String name = storage.getString("profile_name", "");
+                sectionAction(name.isEmpty() ? "Указать имя" : name, this::editProfile);
+            }
+            default -> { }
+        }
+        section.scrollTo(0, 0);
+    }
+
+    private void sectionAction(String title, Runnable action) {
+        Button row = button(title, title, action);
+        row.setTextSize(16);
+        row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(6), dp(14), dp(6));
+        row.setMinHeight(dp(48));
+        row.setBackground(surface(SURFACE, 16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(8);
+        sectionContent.addView(row, params);
+    }
+
+    private void editProfile() {
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("Имя");
+        name.setText(storage.getString("profile_name", ""));
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(60)});
+        new AlertDialog.Builder(this).setTitle("Имя профиля").setView(name).setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", (dialog, which) -> {
+                    storage.edit().putString("profile_name", name.getText().toString().trim()).apply();
+                    if (currentScreen == Screen.PROFILE) renderSection(Screen.PROFILE);
+                }).show();
+    }
+
+    private void openLatestChat() {
+        if (!archive.chats().isEmpty()) openChat(activeChat == null ? archive.chats().get(0) : activeChat);
+    }
+
+    private void openChat(ChatArchive.Chat chat) {
+        if (chat == activeChat) {
+            showScreen(Screen.CHAT);
+            return;
+        }
+        if (worker != null) {
+            Toast.makeText(this, "Дождись ответа в текущем чате", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        clearConversation();
+        activeChat = chat;
+        showScreen(Screen.CHAT);
+        for (ChatArchive.Line line : chat.lines) renderLine(line);
+    }
+
     @Override public void onBackPressed() {
-        if (chatVisible) showScreen(false);
+        if (currentScreen == Screen.CHAT) showScreen(Screen.CHATS);
+        else if (currentScreen != Screen.HOME) showScreen(Screen.HOME);
         else super.onBackPressed();
     }
 
@@ -236,12 +356,11 @@ public final class ChatActivity extends Activity {
             return;
         }
 
-        if (!chatVisible) {
-            messages.removeAllViews();
-            conversation.clear();
-            conversationRoute = "";
-            showScreen(true);
+        if (currentScreen == Screen.HOME) {
+            clearConversation();
+            showScreen(Screen.CHAT);
         }
+        if (activeChat == null) activeChat = new ChatArchive.Chat(ChatArchive.title(prompt));
         input.setText("");
         addMessage(prompt, true);
         if (news) {
@@ -274,18 +393,19 @@ public final class ChatActivity extends Activity {
         }
 
         String route = endpoint + "\n" + model;
-        if (!route.equals(conversationRoute)) {
-            conversation.clear();
-            conversationRoute = route;
+        ChatArchive.Chat chat = activeChat;
+        if (!route.equals(chat.route)) {
+            chat.context.clear();
+            chat.route = route;
         }
-        List<AssistantGateway.Message> request = new ArrayList<>(conversation);
+        List<AssistantGateway.Message> request = new ArrayList<>(chat.context);
         request.add(new AssistantGateway.Message(true, prompt));
         startWorker("Модель отвечает…", () -> {
             String answer = AssistantGateway.reply(endpoint, model, apiKey, request);
             return () -> {
-                conversation.add(new AssistantGateway.Message(true, prompt));
-                conversation.add(new AssistantGateway.Message(false, answer));
-                while (conversation.size() > MAX_TURNS) conversation.remove(0);
+                chat.context.add(new AssistantGateway.Message(true, prompt));
+                chat.context.add(new AssistantGateway.Message(false, answer));
+                while (chat.context.size() > MAX_TURNS) chat.context.remove(0);
                 addMessage(answer, false);
             };
         });
@@ -329,29 +449,45 @@ public final class ChatActivity extends Activity {
         addMessage((global ? "Мировые новости" : "Новости Украины") + " · Google Новости", false);
         for (int i = 0; i < Math.min(5, articles.size()); i++) {
             NewsFeed.Article article = articles.get(i);
-            Button link = button(article.title + "\n" + article.source, "Открыть статью во внешнем браузере",
-                    () -> openSource(article.url));
-            link.setTextSize(14);
-            link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            link.setPadding(dp(12), dp(8), dp(12), dp(8));
-            link.setBackground(surface(SURFACE, 16));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-            params.bottomMargin = dp(6);
-            messages.addView(link, params);
+            ChatArchive.Line line = new ChatArchive.Line(article.title + "\n" + article.source, false, article.url);
+            archive.append(activeChat, line);
+            renderLine(line);
         }
         scroll.post(() -> scroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
 
     private void openSource(String url) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            Uri source = Uri.parse(url);
+            if (!"https".equals(source.getScheme()) || !"news.google.com".equals(source.getHost())) return;
+            startActivity(new Intent(Intent.ACTION_VIEW, source));
         } catch (ActivityNotFoundException | SecurityException error) {
             Toast.makeText(this, "Внешний браузер недоступен", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void addMessage(String value, boolean outgoing) {
-        TextView message = label(value, 16, TEXT);
+        ChatArchive.Line line = new ChatArchive.Line(value, outgoing, "");
+        archive.append(activeChat, line);
+        if (currentScreen == Screen.CHATS) renderSection(Screen.CHATS);
+        if (currentScreen == Screen.HOME) resumeChat.setVisibility(View.VISIBLE);
+        renderLine(line);
+    }
+
+    private void renderLine(ChatArchive.Line line) {
+        if (!line.url().isEmpty()) {
+            Button source = button(line.text(), "Открыть статью", () -> openSource(line.url()));
+            source.setTextSize(14);
+            source.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            source.setPadding(dp(12), dp(8), dp(12), dp(8));
+            source.setBackground(surface(SURFACE, 16));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.bottomMargin = dp(6);
+            messages.addView(source, params);
+            return;
+        }
+        boolean outgoing = line.outgoing();
+        TextView message = label(line.text(), 16, TEXT);
         message.setTextIsSelectable(true);
         message.setPadding(dp(14), dp(10), dp(14), dp(10));
         message.setBackground(surface(outgoing ? 0xff20354a : SURFACE, 18));
@@ -367,7 +503,7 @@ public final class ChatActivity extends Activity {
     private void setBusy(boolean busy) {
         send.setEnabled(!busy);
         send.setAlpha(busy ? 0.45f : 1f);
-        status.setVisibility(busy && chatVisible ? View.VISIBLE : View.GONE);
+        status.setVisibility(busy && currentScreen == Screen.CHAT ? View.VISIBLE : View.GONE);
     }
 
     private void refreshModelLabel() {
