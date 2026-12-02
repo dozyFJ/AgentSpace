@@ -46,7 +46,7 @@ public final class ChatActivity extends Activity {
     private static final int MAX_TURNS = 12;
 
     private enum Screen {
-        HOME("Главная"), CHATS("Чаты"), SETTINGS("Настройки"), PROFILE("Профиль"), CHAT("Чат");
+        HOME("Главная"), SETTINGS("Настройки"), PROFILE("Профиль"), CHAT("Чат");
         final String title;
         Screen(String title) { this.title = title; }
     }
@@ -104,7 +104,7 @@ public final class ChatActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        back = button("‹", "На главную", () -> showScreen(Screen.CHATS));
+        back = button("‹", "К списку чатов", this::returnToChatList);
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout identity = column();
         screenTitle = label("", 22, TEXT);
@@ -239,8 +239,7 @@ public final class ChatActivity extends Activity {
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(4), dp(4), dp(4), dp(4));
         dock.setBackground(surface(SURFACE, 24));
-        int[] icons = {R.drawable.ic_dock_home, R.drawable.ic_dock_chats,
-                R.drawable.ic_dock_settings, R.drawable.ic_dock_profile};
+        int[] icons = {R.drawable.ic_dock_home, R.drawable.ic_dock_settings, R.drawable.ic_dock_profile};
         for (int i = 0; i < icons.length; i++) {
             Screen destination = Screen.values()[i];
             Button item = button(destination.title, destination.title, () -> showScreen(destination));
@@ -285,7 +284,7 @@ public final class ChatActivity extends Activity {
             if (showHome) host.addView(composer, 2, new LinearLayout.LayoutParams(-1, -2));
             else host.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         }
-        Screen activeDock = showChat ? Screen.CHATS : destination;
+        Screen activeDock = showChat ? Screen.HOME : destination;
         for (int i = 0; i < dockButtons.size(); i++) {
             Button item = dockButtons.get(i);
             boolean selected = i == activeDock.ordinal();
@@ -331,7 +330,6 @@ public final class ChatActivity extends Activity {
     private void renderSection(Screen destination) {
         sectionContent.removeAllViews();
         switch (destination) {
-            case CHATS -> renderChatList(sectionContent);
             case SETTINGS -> sectionAction(sectionContent, "Модели", this::showAssistantSettings);
             case PROFILE -> {
                 String name = storage.getString("profile_name", "");
@@ -386,8 +384,13 @@ public final class ChatActivity extends Activity {
         for (ChatArchive.Line line : chat.lines) renderLine(line);
     }
 
+    private void returnToChatList() {
+        homeShowsChats = true;
+        showScreen(Screen.HOME);
+    }
+
     @Override public void onBackPressed() {
-        if (currentScreen == Screen.CHAT) showScreen(Screen.CHATS);
+        if (currentScreen == Screen.CHAT) returnToChatList();
         else if (currentScreen != Screen.HOME) showScreen(Screen.HOME);
         else super.onBackPressed();
     }
@@ -522,7 +525,6 @@ public final class ChatActivity extends Activity {
     private void addMessage(String value, boolean outgoing) {
         ChatArchive.Line line = new ChatArchive.Line(value, outgoing, "");
         archive.append(activeChat, line);
-        if (currentScreen == Screen.CHATS) renderSection(Screen.CHATS);
         if (currentScreen == Screen.HOME) {
             resumeChat.setVisibility(View.VISIBLE);
             if (homeShowsChats) renderChatList(homeChats);
