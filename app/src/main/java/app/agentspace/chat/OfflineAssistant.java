@@ -1,4 +1,4 @@
-package app.agentspace.browser;
+package app.agentspace.chat;
 
 import java.text.BreakIterator;
 import java.util.ArrayList;
@@ -8,16 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class OfflineAssistant {
-    static final String HELP = "Открой страницу и напиши «Кратко» или «Найди …». "
-            + "Офлайн-помощник работает с текстом страницы на телефоне.";
-    static final String PAGE_TEXT = """
-            (() => {
-                const selection = window.getSelection();
-                if (selection && selection.toString().trim()) return selection.toString().slice(0, 16000);
-                const content = document.querySelector('article, main, [role="main"]') || document.body;
-                return content ? content.innerText.slice(0, 16000) : '';
-            })();
-            """;
+    static final String HELP = "Для обычного чата выбери модель. Офлайн можно сократить вставленный текст: «Кратко: текст».";
 
     private OfflineAssistant() {}
 
@@ -30,12 +21,12 @@ final class OfflineAssistant {
         String normalized = prompt.trim().toLowerCase(Locale.ROOT);
         if (!wantsPage(normalized)) return HELP;
         String text = pageText.replaceAll("\\s+", " ").trim();
-        if (text.isEmpty()) return "На открытой странице пока нет текста. Попробуй после её загрузки.";
+        if (text.isEmpty()) return "Добавь текст после «Кратко:».";
         if (isFind(normalized)) {
             String term = normalized.substring(normalized.indexOf(' ') + 1).trim();
             Matcher match = Pattern.compile(Pattern.quote(term), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
                     .matcher(text);
-            if (!match.find()) return "Не нашёл это в прочитанном тексте страницы.";
+            if (!match.find()) return "Не нашёл это в тексте.";
             int start = Math.max(0, match.start() - 85);
             int end = Math.min(text.length(), match.end() + 130);
             return (start > 0 ? "…" : "") + text.substring(start, end).trim()

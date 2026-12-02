@@ -1,4 +1,4 @@
-package app.agentspace.browser;
+package app.agentspace.chat;
 
 import org.json.JSONArray;
 import org.json.JSONException;

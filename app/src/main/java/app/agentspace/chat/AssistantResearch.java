@@ -1,4 +1,4 @@
-package app.agentspace.browser;
+package app.agentspace.chat;
 
 import org.jsoup.Jsoup;
 import org.jsoup.Connection;
@@ -24,21 +24,12 @@ final class AssistantResearch {
     private static final Pattern SITE = Pattern.compile(
             "(?:https://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,63}(?:/[^\\s<>\\\"«»]*)?",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern SEARCH = Pattern.compile(
-            "^(?:погугли|загугли|(?:поищи|найди|проверь)\\s+в\\s+(?:интернете|поиске|гугле)|поищи)\\s+(.+)$",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-
     record Source(URI url, String title, String text) {}
 
     private AssistantResearch() {}
 
     static boolean isCommand(String prompt) {
         return COMMAND.matcher(prompt).find();
-    }
-
-    static String searchQuery(String prompt) {
-        Matcher match = SEARCH.matcher(prompt);
-        return match.matches() ? match.group(1).trim() : "";
     }
 
     static URI target(String prompt) {

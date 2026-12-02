@@ -1,4 +1,4 @@
-package app.agentspace.browser;
+package app.agentspace.chat;
 
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;

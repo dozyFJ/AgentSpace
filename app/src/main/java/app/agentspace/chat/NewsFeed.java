@@ -1,4 +1,4 @@
-package app.agentspace.browser;
+package app.agentspace.chat;
 
 import android.util.Xml;
 
@@ -120,8 +120,13 @@ final class NewsFeed {
                 default: break;
             }
         }
-        if (title.isEmpty() || !Address.isWebUrl(link)) return null;
-        URI uri = URI.create(link);
+        if (title.isEmpty()) return null;
+        URI uri;
+        try {
+            uri = URI.create(link);
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
         if (!"https".equals(uri.getScheme()) || !"news.google.com".equals(uri.getHost())
                 || uri.getRawUserInfo() != null || uri.getPort() != -1) return null;
         String suffix = " - " + source;
