@@ -539,6 +539,7 @@ public final class BrowserActivity extends Activity {
         wordmark.setTypeface(Typeface.create("sans-serif-medium", Typeface.ITALIC));
         wordmark.setTextColor(accent());
         page.addView(wordmark);
+        addHomeAssistantComposer(page);
 
         recommendationList = column();
         addHomeHeading(page, "Поисковик", 20);
@@ -573,6 +574,38 @@ public final class BrowserActivity extends Activity {
         page.addView(recommendationList);
         renderRecommendations(true);
         return scroll;
+    }
+
+    private void addHomeAssistantComposer(LinearLayout page) {
+        LinearLayout composer = new LinearLayout(this);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(6), dp(6), dp(6), dp(6));
+        composer.setBackground(surface(26, true));
+
+        EditText input = assistantInput("Чем помочь сегодня?");
+        input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        composer.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
+
+        Runnable send = () -> {
+            String prompt = input.getText().toString().trim();
+            if (!prompt.isEmpty() && showAssistantSheet(prompt)) input.setText("");
+        };
+        Button button = button("↑", "Отправить ассистенту", send);
+        button.setTextColor(BACKGROUND);
+        GradientDrawable sendBackground = new GradientDrawable();
+        sendBackground.setColor(accent());
+        sendBackground.setCornerRadius(dp(24));
+        button.setBackground(sendBackground);
+        composer.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        input.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEND) return false;
+            send.run();
+            return true;
+        });
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(14);
+        page.addView(composer, params);
     }
 
     private void updateSearchHint() {
@@ -2179,14 +2212,18 @@ public final class BrowserActivity extends Activity {
     }
 
     private void showAssistantSheet() {
-        if (isFinishing() || isDestroyed()) return;
+        showAssistantSheet("");
+    }
+
+    private boolean showAssistantSheet(String initialPrompt) {
+        if (isFinishing() || isDestroyed()) return false;
         if (assistantResearchRunning) {
             Toast.makeText(this, "Читаю страницы сайта…", Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         if (assistantSheet != null) {
             assistantSheet.show();
-            return;
+            return false;
         }
         int mode = current().privateProfile == null ? assistantMode() : 0;
         boolean online = mode != 0;
@@ -2197,7 +2234,7 @@ public final class BrowserActivity extends Activity {
         String apiKey = provider == null ? "" : AssistantKey.read(storage, provider);
         if (online && (endpoint.isEmpty() || model.isEmpty() || (provider != null && apiKey.isEmpty()))) {
             configureAssistantGateway(mode);
-            return;
+            return false;
         }
         dismissKeyboard();
         Dialog sheet = new Dialog(this);
@@ -2246,16 +2283,7 @@ public final class BrowserActivity extends Activity {
 
         LinearLayout composer = new LinearLayout(this);
         composer.setGravity(Gravity.CENTER_VERTICAL);
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setTextColor(TEXT);
-        input.setHintTextColor(MUTED);
-        input.setTextSize(15);
-        input.setHint("Сообщение");
-        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(600) });
-        input.setPadding(dp(14), 0, dp(12), 0);
-        input.setBackground(surface(24, false));
+        EditText input = assistantInput("Сообщение");
         composer.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         Runnable send = () -> {
@@ -2429,6 +2457,25 @@ public final class BrowserActivity extends Activity {
         int screenHeight = getResources().getConfiguration().screenHeightDp;
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, dp(Math.round(screenHeight * 0.78f)));
         panel.requestFocus();
+        if (!initialPrompt.isEmpty()) {
+            input.setText(initialPrompt);
+            send.run();
+        }
+        return true;
+    }
+
+    private EditText assistantInput(String hint) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextColor(TEXT);
+        input.setHintTextColor(MUTED);
+        input.setTextSize(15);
+        input.setHint(hint);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(600) });
+        input.setPadding(dp(14), 0, dp(12), 0);
+        input.setBackground(surface(24, false));
+        return input;
     }
 
     private void stopPageMonitor() {
