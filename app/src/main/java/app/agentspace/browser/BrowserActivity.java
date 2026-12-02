@@ -39,7 +39,6 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -172,7 +171,7 @@ public final class BrowserActivity extends Activity {
         long loadedAt;
         boolean loading;
     }
-    private final ArrayList<Button> searchChips = new ArrayList<>();
+    private Button homeAssistantMode;
     private static final long AUTO_UPDATE_INTERVAL_MS = 60 * 60 * 1000L;
     private static final String AUTO_UPDATE_ENABLED = "auto_update_enabled";
     private static final String LAST_AUTO_UPDATE_CHECK = "last_auto_update_check";
@@ -333,16 +332,22 @@ public final class BrowserActivity extends Activity {
         address.setTextSize(15);
         address.setSingleLine();
         address.setSelectAllOnFocus(true);
-        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        address.setImeOptions(EditorInfo.IME_ACTION_GO);
+        address.setInputType(InputType.TYPE_CLASS_TEXT);
+        address.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         updateSearchHint();
-        address.setPadding(dp(16), 0, dp(12), 0);
+        address.setPadding(dp(14), 0, dp(12), 0);
+        address.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        address.setCompoundDrawablePadding(dp(8));
         address.setBackground(surface(24, false));
         address.setOnEditorActionListener((view, action, event) -> {
-            if (action == EditorInfo.IME_ACTION_GO || (event != null
+            if (action == EditorInfo.IME_ACTION_SEARCH || (event != null
                     && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
                     && event.getAction() == android.view.KeyEvent.ACTION_DOWN)) {
-                navigate(Address.resolve(address.getText().toString(), SEARCH_PREFIXES[searchEngineIndex]));
+                String destination = Address.resolve(address.getText().toString(), SEARCH_PREFIXES[searchEngineIndex]);
+                if (!destination.isEmpty()) {
+                    address.setText("");
+                    navigate(destination);
+                }
                 return true;
             }
             return false;
@@ -505,7 +510,7 @@ public final class BrowserActivity extends Activity {
     private void showTab() {
         closeFindBar();
         content.removeAllViews();
-        searchChips.clear();
+        homeAssistantMode = null;
         homeStats = null;
         weeklyChart = null;
         historyProgress = null;
@@ -542,33 +547,6 @@ public final class BrowserActivity extends Activity {
         addHomeAssistantComposer(page);
 
         recommendationList = column();
-        addHomeHeading(page, "Поисковик", 20);
-        HorizontalScrollView carousel = new HorizontalScrollView(this);
-        carousel.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        carousel.addView(row);
-        for (int i = 0; i < SEARCH_NAMES.length; i++) {
-            int index = i;
-            Button chip = button(SEARCH_NAMES[i], SEARCH_NAMES[i], () -> {
-                searchEngineIndex = index;
-                storage.edit().putInt("search_engine", index).apply();
-                updateSearchHint();
-                updateSearchChips();
-
-            });
-            chip.setTextSize(15);
-            chip.setPadding(dp(18), 0, dp(18), 0);
-            chip.setMinWidth(dp(96));
-            chip.setSingleLine(true);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(48));
-            params.setMarginEnd(dp(8));
-            row.addView(chip, params);
-            searchChips.add(chip);
-        }
-        page.addView(carousel);
-        updateSearchChips();
-        carousel.post(() -> carousel.scrollTo(row.getChildAt(searchEngineIndex).getLeft() - dp(8), 0));
-
         addHomeStats(page);
         addHomeHeading(page, "Рекомендации", 24);
         page.addView(recommendationList);
@@ -577,50 +555,52 @@ public final class BrowserActivity extends Activity {
     }
 
     private void addHomeAssistantComposer(LinearLayout page) {
-        LinearLayout composer = new LinearLayout(this);
-        composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.setPadding(dp(6), dp(6), dp(6), dp(6));
-        composer.setBackground(surface(26, true));
-
-        EditText input = assistantInput("Чем помочь сегодня?");
-        input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        composer.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
-
-        Runnable send = () -> {
-            String prompt = input.getText().toString().trim();
-            if (!prompt.isEmpty() && openAssistantWithPrompt(prompt)) input.setText("");
-        };
-        Button button = button("↑", "Отправить ассистенту", send);
-        button.setTextColor(BACKGROUND);
-        GradientDrawable sendBackground = new GradientDrawable();
-        sendBackground.setColor(accent());
-        sendBackground.setCornerRadius(dp(24));
-        button.setBackground(sendBackground);
-        composer.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        input.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEND) return false;
-            send.run();
-            return true;
-        });
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        Button openChat = button("Чем помочь сегодня?", "Новый чат", () -> openAssistantChat(true));
+        openChat.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        openChat.setTextSize(17);
+        openChat.setPadding(dp(18), 0, dp(18), 0);
+        openChat.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_assistant_chat, 0);
+        openChat.setCompoundDrawableTintList(ColorStateList.valueOf(accent()));
+        openChat.setCompoundDrawablePadding(dp(10));
+        openChat.setBackground(surface(26, true));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(60));
         params.topMargin = dp(14);
-        page.addView(composer, params);
+        page.addView(openChat, params);
+
+        homeAssistantMode = button("", "Режим ассистента", this::showAssistantSettings);
+        homeAssistantMode.setTextSize(13);
+        homeAssistantMode.setTextColor(accent());
+        homeAssistantMode.setPadding(dp(14), 0, dp(14), 0);
+        homeAssistantMode.setBackground(surface(20, false));
+        updateHomeAssistantMode();
+        LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(-2, dp(48));
+        modeParams.topMargin = dp(8);
+        modeParams.bottomMargin = dp(16);
+        page.addView(homeAssistantMode, modeParams);
     }
 
     private void updateSearchHint() {
-        address.setHint("Поиск · " + SEARCH_NAMES[searchEngineIndex]);
+        boolean privateMode = !tabs.isEmpty() && current().privateProfile != null;
+        address.setHint((privateMode ? "Поиск инкогнито · " : "Поиск · ") + SEARCH_NAMES[searchEngineIndex]);
     }
 
-    private void updateSearchChips() {
-        for (int i = 0; i < searchChips.size(); i++) {
-            Button chip = searchChips.get(i);
-            boolean active = i == searchEngineIndex;
-            chip.setSelected(active);
-            chip.setTextColor(active ? accent() : TEXT);
-            chip.setContentDescription(SEARCH_NAMES[i] + (active ? ", выбран" : ""));
-            chip.setBackground(surface(24, active));
-        }
+    private void showSearchEngineSettings() {
+        new AlertDialog.Builder(this).setTitle("Поисковик")
+                .setSingleChoiceItems(SEARCH_NAMES, searchEngineIndex, (dialog, index) -> {
+                    searchEngineIndex = index;
+                    storage.edit().putInt("search_engine", index).apply();
+                    updateSearchHint();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Готово", null)
+                .show();
+    }
+
+    private void updateHomeAssistantMode() {
+        if (homeAssistantMode == null) return;
+        String label = ASSISTANT_MODES[assistantMode()];
+        homeAssistantMode.setText(label + "  ▾");
+        homeAssistantMode.setContentDescription("Режим ассистента, " + label);
     }
 
     private void addHomeHeading(LinearLayout page, String title, int topMargin) {
@@ -1132,9 +1112,6 @@ public final class BrowserActivity extends Activity {
                 homeButton.setTextColor(accent());
             }
         }
-        if (!address.hasFocus() && !tab.url.contentEquals(address.getText())) {
-            address.setText(tab.url);
-        }
         progress.setProgress(tab.progress);
         progress.setVisibility(tab.progress < 100 && !tab.url.isEmpty() ? View.VISIBLE : View.INVISIBLE);
         back.setEnabled(tab.web != null && tab.web.canGoBack());
@@ -1142,8 +1119,7 @@ public final class BrowserActivity extends Activity {
         boolean privateMode = tab.privateProfile != null;
         incognitoButton.setSelected(privateMode);
         incognitoButton.getForeground().setTint(privateMode ? accent() : TEXT);
-        address.setHint(privateMode ? "Инкогнито · " + SEARCH_NAMES[searchEngineIndex]
-                : "Поиск · " + SEARCH_NAMES[searchEngineIndex]);
+        updateSearchHint();
         updateTabButton();
     }
 
@@ -1248,6 +1224,7 @@ public final class BrowserActivity extends Activity {
 
     private void selectTab(int index) {
         dismissKeyboard();
+        if (selected != index) address.setText("");
         selected = index;
         showTab();
         saveTabs();
@@ -1452,6 +1429,7 @@ public final class BrowserActivity extends Activity {
             if (!automatic) checkForAutomaticUpdate();
         }));
         settings.add(new MenuAction("Настройки ассистента", this::showAssistantSettings));
+        settings.add(new MenuAction("Поисковик", this::showSearchEngineSettings));
         settings.add(new MenuAction("Цвет акцента", this::showAccentPalette));
 
         dismissKeyboard();
@@ -2103,7 +2081,10 @@ public final class BrowserActivity extends Activity {
                 .setSingleChoiceItems(ASSISTANT_MODES, assistantMode(), (dialog, selectedMode) -> {
                     dialog.dismiss();
                     if (selectedMode != 0) configureAssistantGateway(selectedMode);
-                    else storage.edit().putInt("assistant_mode", selectedMode).apply();
+                    else {
+                        storage.edit().putInt("assistant_mode", selectedMode).apply();
+                        updateHomeAssistantMode();
+                    }
                 })
                 .setNegativeButton("Готово", null)
                 .show();
@@ -2207,23 +2188,24 @@ public final class BrowserActivity extends Activity {
             storage.edit().putInt("assistant_mode", mode)
                     .putString("assistant_endpoint_" + mode, addressValue)
                     .putString("assistant_model_" + mode, modelValue).apply();
+            updateHomeAssistantMode();
             dialog.dismiss();
         });
     }
 
     private void showAssistantSheet() {
-        openAssistantWithPrompt("");
+        openAssistantChat(false);
     }
 
-    private boolean openAssistantWithPrompt(String initialPrompt) {
-        if (isFinishing() || isDestroyed()) return false;
+    private void openAssistantChat(boolean focusComposer) {
+        if (isFinishing() || isDestroyed()) return;
         if (assistantResearchRunning) {
             Toast.makeText(this, "Читаю страницы сайта…", Toast.LENGTH_SHORT).show();
-            return false;
+            return;
         }
         if (assistantSheet != null) {
             assistantSheet.show();
-            return false;
+            return;
         }
         int mode = current().privateProfile == null ? assistantMode() : 0;
         boolean online = mode != 0;
@@ -2234,7 +2216,7 @@ public final class BrowserActivity extends Activity {
         String apiKey = provider == null ? "" : AssistantKey.read(storage, provider);
         if (online && (endpoint.isEmpty() || model.isEmpty() || (provider != null && apiKey.isEmpty()))) {
             configureAssistantGateway(mode);
-            return false;
+            return;
         }
         dismissKeyboard();
         Dialog sheet = new Dialog(this);
@@ -2250,11 +2232,7 @@ public final class BrowserActivity extends Activity {
         });
 
         LinearLayout panel = column();
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(BACKGROUND);
-        int corner = dp(24);
-        background.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
-        panel.setBackground(background);
+        panel.setBackgroundColor(BACKGROUND);
         panel.setPadding(dp(14), dp(10), dp(14), dp(12));
         panel.setFocusableInTouchMode(true);
 
@@ -2448,20 +2426,22 @@ public final class BrowserActivity extends Activity {
         sheet.setContentView(panel);
         Window window = sheet.getWindow();
         window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setGravity(Gravity.BOTTOM);
-        window.setDimAmount(0.38f);
         window.setWindowAnimations(R.style.ArticleSheetAnimation);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+                | (focusComposer ? WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                : WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN));
+        if (focusComposer) input.requestFocus();
+        else panel.requestFocus();
         sheet.show();
-        int screenHeight = getResources().getConfiguration().screenHeightDp;
-        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, dp(Math.round(screenHeight * 0.78f)));
-        panel.requestFocus();
-        if (!initialPrompt.isEmpty()) {
-            input.setText(initialPrompt);
-            send.run();
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        if (focusComposer) {
+            input.post(() -> {
+                if (assistantSheet == sheet && sheet.isShowing()) {
+                    InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+                    if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
         }
-        return true;
     }
 
     private EditText assistantInput(String hint) {
