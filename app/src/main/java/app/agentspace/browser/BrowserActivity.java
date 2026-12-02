@@ -2238,12 +2238,28 @@ public final class BrowserActivity extends Activity {
 
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
+        addToolbarButton(heading, button("‹", "Вернуться в браузер", sheet::dismiss));
+
+        LinearLayout chatIdentity = column();
+        chatIdentity.setPadding(dp(6), 0, dp(6), 0);
         TextView title = new TextView(this);
-        title.setText(online ? "Ассистент AgentSpace · " + ASSISTANT_MODES[mode] : "Ассистент AgentSpace · офлайн");
+        title.setText("AgentSpace");
         title.setTextColor(TEXT);
-        title.setTextSize(17);
-        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        addToolbarButton(heading, button("×", "Закрыть ассистента", sheet::dismiss));
+        title.setTextSize(20);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        chatIdentity.addView(title);
+        TextView modelLabel = new TextView(this);
+        modelLabel.setText(online ? model : "Офлайн-помощник");
+        modelLabel.setTextColor(MUTED);
+        modelLabel.setTextSize(13);
+        modelLabel.setSingleLine(true);
+        modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        chatIdentity.addView(modelLabel);
+        heading.addView(chatIdentity, new LinearLayout.LayoutParams(0, -2, 1));
+        addToolbarButton(heading, button("+", "Новый чат", () -> {
+            sheet.dismiss();
+            smartUseHandler.post(() -> openAssistantChat(true));
+        }));
         panel.addView(heading);
 
         ScrollView scroll = new ScrollView(this);
@@ -2252,23 +2268,29 @@ public final class BrowserActivity extends Activity {
         messages.setPadding(0, dp(8), 0, dp(8));
         scroll.addView(messages);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        addAssistantMessage(messages, online ? "Модель " + model + " через настроенный сервер."
-                : OfflineAssistant.HELP, false);
-        addAssistantMessage(messages, "Пример: «Полазь по example.org и расскажи, что это за сайт». "
-                + "Для действий во вкладке напиши «Smart Use: прокрути вниз» "
-                + "или «Открой сайт example.org».", false);
+        TextView welcome = new TextView(this);
+        welcome.setText("Чем помочь сегодня?");
+        welcome.setTextColor(TEXT);
+        welcome.setTextSize(24);
+        welcome.setGravity(Gravity.CENTER);
+        welcome.setPadding(dp(12), dp(40), dp(12), dp(24));
+        messages.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
         ArrayList<AssistantGateway.Message> conversation = new ArrayList<>();
 
-        LinearLayout composer = new LinearLayout(this);
-        composer.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout composer = column();
+        composer.setPadding(dp(10), dp(8), dp(10), dp(6));
+        composer.setBackground(surface(24, true));
         EditText input = assistantInput("Сообщение");
-        composer.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
+        input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        input.setMinHeight(dp(48));
+        composer.addView(input, new LinearLayout.LayoutParams(-1, -2));
 
         Runnable send = () -> {
             if (!input.isEnabled()) return;
             String prompt = input.getText().toString().trim();
             if (prompt.isEmpty()) return;
             input.setText("");
+            messages.removeView(welcome);
             addAssistantMessage(messages, prompt, true);
             String normalized = prompt.toLowerCase(java.util.Locale.ROOT);
             if (normalized.equals("smart use: последняя задача")
@@ -2414,9 +2436,23 @@ public final class BrowserActivity extends Activity {
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             });
         };
+        LinearLayout composerActions = new LinearLayout(this);
+        composerActions.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        if (current().privateProfile == null) {
+            Button models = button("Модели", "Настройки моделей для новых чатов", this::showAssistantSettings);
+            models.setTextSize(14);
+            models.setTextColor(accent());
+            models.setPadding(dp(10), 0, dp(10), 0);
+            composerActions.addView(models, new LinearLayout.LayoutParams(-2, dp(48)));
+        }
         Button sendButton = button("↑", "Отправить сообщение", send);
-        sendButton.setTextColor(accent());
-        addToolbarButton(composer, sendButton);
+        sendButton.setTextColor(BACKGROUND);
+        GradientDrawable sendBackground = new GradientDrawable();
+        sendBackground.setColor(accent());
+        sendBackground.setCornerRadius(dp(24));
+        sendButton.setBackground(sendBackground);
+        composerActions.addView(sendButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        composer.addView(composerActions, new LinearLayout.LayoutParams(-1, -2));
         input.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEND) return false;
             send.run();
