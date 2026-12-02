@@ -82,8 +82,6 @@ public final class BrowserActivity extends Activity {
     private static final int TEXT = 0xfff0f3f6;
     private static final int MUTED = 0xffaeb9c6;
     private static final int DEFAULT_ACCENT_INDEX = 2;
-    private static final String PRIVATE_PROFILE_PREFIX = "escroll-private-";
-    private static boolean staleProfilesChecked;
     private static final Accent[] ACCENTS = {
             new Accent("Салатовый", 0xffb9f47e),
             new Accent("Мятный", 0xff79e6c1),
@@ -136,11 +134,8 @@ public final class BrowserActivity extends Activity {
     private FrameLayout content;
     private EditText address;
     private ProgressBar progress;
-    private Button back;
-    private Button forward;
     private Button tabButton;
     private Button homeButton;
-    private Button incognitoButton;
     private LinearLayout findBar;
     private EditText findQuery;
     private WebView findWeb;
@@ -156,21 +151,11 @@ public final class BrowserActivity extends Activity {
     private int selected;
     private int accentIndex;
     private int searchEngineIndex;
-    private boolean globalRecommendations;
     private TextView[] homeStats;
     private ProgressBar historyProgress;
     private ProgressBar tabsProgress;
     private LinearLayout weeklyChart;
     private SharedPreferences dailyLoads;
-    private LinearLayout recommendationList;
-    private final NewsState ukraineNews = new NewsState();
-    private final NewsState worldNews = new NewsState();
-
-    private static final class NewsState {
-        List<NewsFeed.Article> articles = java.util.Collections.emptyList();
-        long loadedAt;
-        boolean loading;
-    }
     private Button homeAssistantMode;
     private static final long AUTO_UPDATE_INTERVAL_MS = 60 * 60 * 1000L;
     private static final String AUTO_UPDATE_ENABLED = "auto_update_enabled";
@@ -213,7 +198,6 @@ public final class BrowserActivity extends Activity {
         }
         accentIndex = Math.max(0, Math.min(storage.getInt("accent", DEFAULT_ACCENT_INDEX), ACCENTS.length - 1));
         dailyLoads = getSharedPreferences("daily_page_loads", MODE_PRIVATE);
-        globalRecommendations = storage.getBoolean("global_recommendations", false);
         searchEngineIndex = Math.max(0, Math.min(storage.getInt("search_engine", 0), SEARCH_NAMES.length - 1));
         readEntries("history", history);
         readEntries("bookmarks", bookmarks);
@@ -401,29 +385,8 @@ public final class BrowserActivity extends Activity {
         root.addView(contentFrame, new LinearLayout.LayoutParams(-1, 0, 1));
         updateAssistantControls();
         LinearLayout navigation = new LinearLayout(this);
-        navigation.setGravity(Gravity.CENTER_VERTICAL);
-        navigation.setPadding(dp(4), 0, dp(4), 0);
+        navigation.setGravity(Gravity.CENTER);
         navigation.setBackgroundColor(SURFACE);
-        back = button("‹", "Назад", this::goBackInTab);
-        addNav(navigation, back);
-        forward = button("›", "Вперёд", () -> {
-            WebView web = current().web;
-            if (web != null && web.canGoForward()) {
-                dismissKeyboard();
-                web.goForward();
-            }
-        });
-        addNav(navigation, forward);
-
-        homeButton = button("⌂", "Стартовая", this::goHome);
-        homeButton.setTextColor(accent());
-        homeButton.setBackground(surface(24, true));
-        addNav(navigation, homeButton);
-
-        incognitoButton = button("", "Инкогнито", this::openIncognito);
-        incognitoButton.setForegroundGravity(Gravity.CENTER);
-        incognitoButton.setForeground(getDrawable(R.drawable.ic_incognito).mutate());
-        addNav(navigation, incognitoButton);
 
         tabButton = button("", "Вкладки", this::showTabs);
         tabButton.setTextSize(15);
@@ -431,11 +394,16 @@ public final class BrowserActivity extends Activity {
         tabButton.setBackground(surface(24, true));
         addNav(navigation, tabButton);
 
+        homeButton = button("⌂", "Стартовая", this::goHome);
+        homeButton.setTextColor(accent());
+        homeButton.setBackground(surface(24, true));
+        addNav(navigation, homeButton);
+
         Button extensions = button("", "Мои расширения", this::showExtensions);
         extensions.setForegroundGravity(Gravity.CENTER);
         extensions.setForeground(getDrawable(R.drawable.ic_extensions));
         addNav(navigation, extensions);
-        root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(52)));
+        root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(56)));
         setContentView(root);
         root.requestFocus();
         if (checkingUpdate) showUpdateProgress("Проверяем обновления…", -1, false);
@@ -449,7 +417,10 @@ public final class BrowserActivity extends Activity {
     }
 
     private void addNav(LinearLayout row, Button button) {
-        row.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(54), dp(48));
+        params.setMarginStart(dp(6));
+        params.setMarginEnd(dp(6));
+        row.addView(button, params);
     }
 
     private Button button(String text, String description, Runnable action) {
@@ -515,7 +486,6 @@ public final class BrowserActivity extends Activity {
         weeklyChart = null;
         historyProgress = null;
         tabsProgress = null;
-        recommendationList = null;
         Tab tab = current();
         if (tab.url.isEmpty()) {
             content.addView(tab.privateProfile == null ? home() : incognitoHome());
@@ -546,11 +516,7 @@ public final class BrowserActivity extends Activity {
         page.addView(wordmark);
         addHomeAssistantComposer(page);
 
-        recommendationList = column();
         addHomeStats(page);
-        addHomeHeading(page, "Рекомендации", 24);
-        page.addView(recommendationList);
-        renderRecommendations(true);
         return scroll;
     }
 
@@ -739,87 +705,6 @@ public final class BrowserActivity extends Activity {
         text.setSpan(new android.text.style.RelativeSizeSpan(1.9f), 0, number.length(), 0);
         view.setText(text);
         view.setContentDescription(label + ": " + number);
-    }
-
-    private void renderRecommendations(boolean refresh) {
-        LinearLayout list = recommendationList;
-        if (list == null) return;
-        list.removeAllViews();
-        boolean global = globalRecommendations;
-        NewsState news = global ? worldNews : ukraineNews;
-        long age = android.os.SystemClock.elapsedRealtime() - news.loadedAt;
-        if (refresh && !news.loading && (news.loadedAt == 0 || age > 10 * 60 * 1000L)) {
-            loadRecommendations(global, news);
-        }
-        LinearLayout regions = new LinearLayout(this);
-        addRegionButton(regions, "Украина", false);
-        addRegionButton(regions, "Мир", true);
-        Button reloadNews = button("↻", "Обновить ленту", () -> {
-            if (news.loading) return;
-            loadRecommendations(global, news);
-            renderRecommendations(false);
-        });
-        reloadNews.setBackground(surface(24, false));
-        reloadNews.setTextColor(accent());
-        reloadNews.setEnabled(!news.loading);
-        LinearLayout.LayoutParams reloadParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        reloadParams.setMarginStart(dp(8));
-        regions.addView(reloadNews, reloadParams);
-        LinearLayout.LayoutParams regionParams = new LinearLayout.LayoutParams(-1, -2);
-        regionParams.bottomMargin = dp(10);
-        list.addView(regions, regionParams);
-
-        for (NewsFeed.Article article : news.articles) addArticle(list, article);
-        if (news.articles.isEmpty()) {
-            if (news.loading) {
-                addHomeHeading(list, "Загружаем новости…", 0);
-            } else {
-                addHomeHeading(list, "Свежие новости пока недоступны", 8);
-            }
-        }
-    }
-
-    private void loadRecommendations(boolean global, NewsState news) {
-        news.loading = true;
-        new Thread(() -> {
-            List<NewsFeed.Article> result;
-            try {
-                result = NewsFeed.fetch(global);
-            } catch (java.io.IOException | org.xmlpull.v1.XmlPullParserException error) {
-                result = java.util.Collections.emptyList();
-            }
-            List<NewsFeed.Article> articles = result;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                news.loading = false;
-                if (!articles.isEmpty()) {
-                    news.articles = articles;
-                    news.loadedAt = android.os.SystemClock.elapsedRealtime();
-                }
-                if (global == globalRecommendations) renderRecommendations(false);
-            });
-        }, "AgentSpace news feed").start();
-    }
-
-    private void addRegionButton(LinearLayout row, String label, boolean global) {
-        boolean active = globalRecommendations == global;
-        Button chip = button(label, active ? label + ", выбран регион" : label, () -> {
-            if (globalRecommendations == global) return;
-            globalRecommendations = global;
-            storage.edit().putBoolean("global_recommendations", global).apply();
-            renderRecommendations(true);
-        });
-        chip.setTextSize(14);
-        chip.setSelected(active);
-        chip.setTextColor(active ? accent() : TEXT);
-        chip.setBackground(surface(24, active));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1);
-        if (row.getChildCount() > 0) params.setMarginStart(dp(8));
-        row.addView(chip, params);
-    }
-
-    private void addArticle(LinearLayout list, NewsFeed.Article article) {
-        addArticle(list, article, () -> showArticleSheet(article));
     }
 
     private void addArticle(LinearLayout list, NewsFeed.Article article, Runnable open) {
@@ -1114,11 +999,6 @@ public final class BrowserActivity extends Activity {
         }
         progress.setProgress(tab.progress);
         progress.setVisibility(tab.progress < 100 && !tab.url.isEmpty() ? View.VISIBLE : View.INVISIBLE);
-        back.setEnabled(tab.web != null && tab.web.canGoBack());
-        forward.setEnabled(tab.web != null && tab.web.canGoForward());
-        boolean privateMode = tab.privateProfile != null;
-        incognitoButton.setSelected(privateMode);
-        incognitoButton.getForeground().setTint(privateMode ? accent() : TEXT);
         updateSearchHint();
         updateTabButton();
     }
@@ -1167,32 +1047,6 @@ public final class BrowserActivity extends Activity {
         message.setTextSize(15);
         panel.addView(message);
         return panel;
-    }
-
-    private void openIncognito() {
-        for (int i = 0; i < tabs.size(); i++) {
-            if (tabs.get(i).privateProfile != null) {
-                selectTab(i);
-                return;
-            }
-        }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            new AlertDialog.Builder(this).setTitle("Инкогнито")
-                    .setMessage("Для отдельного профиля инкогнито обнови Android System WebView.")
-                    .setPositiveButton("Готово", null).show();
-            return;
-        }
-        if (!canAddTab()) return;
-        if (!staleProfilesChecked) {
-            staleProfilesChecked = true;
-            for (String name : ProfileStore.getInstance().getAllProfileNames()) {
-                if (name.startsWith(PRIVATE_PROFILE_PREFIX)) deletePrivateProfile(name);
-            }
-        }
-        Tab tab = new Tab();
-        tab.privateProfile = PRIVATE_PROFILE_PREFIX + java.util.UUID.randomUUID();
-        tabs.add(tab);
-        selectTab(tabs.size() - 1);
     }
 
     private void deletePrivateProfile(String name) {
@@ -2313,7 +2167,7 @@ public final class BrowserActivity extends Activity {
             }
             if (NewsFeed.isAssistantRequest(prompt)) {
                 showAssistantNews(sheet, input, messages, scroll,
-                        NewsFeed.assistantRegion(prompt, globalRecommendations));
+                        NewsFeed.assistantRegion(prompt, storage.getBoolean("global_recommendations", false)));
                 return;
             }
             List<SmartUse.Command> commands = SmartUse.queue(prompt);
@@ -2462,7 +2316,7 @@ public final class BrowserActivity extends Activity {
         sheet.setContentView(panel);
         Window window = sheet.getWindow();
         window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setWindowAnimations(R.style.ArticleSheetAnimation);
+        window.setWindowAnimations(R.style.ChatWindowAnimation);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | (focusComposer ? WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
                 : WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN));
@@ -2760,7 +2614,8 @@ public final class BrowserActivity extends Activity {
                         addArticle(messages, article, () -> {
                             if (tab != current()) return;
                             sheet.dismiss();
-                            navigate(article.url);
+                            if (tab.privateProfile == null) showArticleSheet(article);
+                            else navigate(article.url);
                         });
                     }
                 }

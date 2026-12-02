@@ -15,4 +15,8 @@
         <item name="android:windowEnterAnimation">@anim/article_sheet_enter</item>
         <item name="android:windowExitAnimation">@anim/article_sheet_exit</item>
     </style>
+    <style name="ChatWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/chat_enter</item>
+        <item name="android:windowExitAnimation">@anim/chat_exit</item>
+    </style>
 </resources>
