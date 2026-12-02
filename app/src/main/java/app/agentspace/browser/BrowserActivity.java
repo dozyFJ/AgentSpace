@@ -588,7 +588,7 @@ public final class BrowserActivity extends Activity {
 
         Runnable send = () -> {
             String prompt = input.getText().toString().trim();
-            if (!prompt.isEmpty() && showAssistantSheet(prompt)) input.setText("");
+            if (!prompt.isEmpty() && openAssistantWithPrompt(prompt)) input.setText("");
         };
         Button button = button("↑", "Отправить ассистенту", send);
         button.setTextColor(BACKGROUND);
@@ -2212,10 +2212,10 @@ public final class BrowserActivity extends Activity {
     }
 
     private void showAssistantSheet() {
-        showAssistantSheet("");
+        openAssistantWithPrompt("");
     }
 
-    private boolean showAssistantSheet(String initialPrompt) {
+    private boolean openAssistantWithPrompt(String initialPrompt) {
         if (isFinishing() || isDestroyed()) return false;
         if (assistantResearchRunning) {
             Toast.makeText(this, "Читаю страницы сайта…", Toast.LENGTH_SHORT).show();
